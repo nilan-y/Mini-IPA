@@ -26,6 +26,11 @@ void OLED_Printf(uint8_t col, uint8_t row, const char *format, ...)
   OLED_Print(col, row, text);
 }
 
+void OLED_Print2x(uint8_t col, uint8_t row, const char *text)
+{
+  OLED_Print(col, row, text);
+}
+
 void OLED_Printf2x(uint8_t col, uint8_t row, const char *format, ...)
 {
   char text[OLED_COLS / 2 + 1];

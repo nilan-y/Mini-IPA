@@ -452,15 +452,15 @@ static void UpdateDisplay(void)
     uint16_t distance = SensorApp_GetLastDistance();
     if (distance == SENSOR_DISTANCE_INVALID)
     {
-        OLED_Print(0U, 0U, "D:    -- mm");
+        OLED_Print2x(0U, 0U, "D:   -- mm");
     }
     else
     {
-        OLED_Printf(0U, 0U, "D: %5u mm", (unsigned)distance);
+        OLED_Printf2x(0U, 0U, "D:%5u mm", (unsigned)distance);
     }
-    /* Fixed field widths overwrite old digits without clearing the screen. */
-    OLED_Printf(0U, 2U, "PL: %5u mW", (unsigned)power_photodiode);
-    OLED_Printf(0U, 3U, "PS: %5u mW", (unsigned)power_shunt);
+    /* Double-size text: at most 10 characters, two display rows per line. */
+    OLED_Printf2x(0U, 2U, "PL:%5umW", (unsigned)power_photodiode);
+    OLED_Printf2x(0U, 4U, "PS:%5umW", (unsigned)power_shunt);
 }
 
 /* BTN has an external pull-up: one falling edge after 30 ms of stable input. */

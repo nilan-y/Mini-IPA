@@ -13,7 +13,7 @@ Compilerzeilen muss je nach Konfiguration `-Os` bzw. `-Oz` erscheinen.
 Die finale Flashbelegung ist anhand
 dieses ARM-Builds bzw. seiner Map-Datei zu pruefen.
 
-Die Display-Ausgabe verwendet nur normale Schrift und drei direkte
+Die Display-Ausgabe verwendet doppelte Schriftgroesse und drei direkte
 Print-Aufrufe in main.c. Es gibt keine separate Display-Zustandsverwaltung,
 keine zusaetzlichen Anzeigetextpuffer und keine Textkopien fuer die Anzeige.
 Die Flash-Grenze im Linkerskript wird nicht erhoeht.
@@ -42,18 +42,22 @@ Stoppen im Leerlauf ist ebenfalls erlaubt.
 Die Anzeige wird direkt von `UpdateDisplay()` in `main.c` aktualisiert:
 
 ```c
-OLED_Printf(0U, 0U, "D: %5u mm", (unsigned)distance);
-OLED_Printf(0U, 2U, "PL: %5u mW", (unsigned)power_photodiode);
-OLED_Printf(0U, 3U, "PS: %5u mW", (unsigned)power_shunt);
+OLED_Printf2x(0U, 0U, "D:%5u mm", (unsigned)distance);
+OLED_Printf2x(0U, 2U, "PL:%5umW", (unsigned)power_photodiode);
+OLED_Printf2x(0U, 4U, "PS:%5umW", (unsigned)power_shunt);
 ```
 
 `SensorApp_GetLastDistance()` liefert den letzten gueltigen Abstand in mm.
 Vor der ersten Messung bzw. nach einem TOF-Fehler oder ungueltigem Ergebnis
-liefert es `SENSOR_DISTANCE_INVALID`; die Distanzzeile zeigt dann `D:    -- mm`.
+liefert es `SENSOR_DISTANCE_INVALID`; die Distanzzeile zeigt dann `D:   -- mm`.
 Die Leistungswerte entsprechen den bereits skalierten Ganzzahlen in der UI;
 vor der ersten Leistungsmessung stehen sie auf null.
 
-Alle drei Zeilen werden in normaler Schrift ausgegeben. Die feste Feldbreite
+Alle drei Zeilen werden mit der vorhandenen 2x-Schrift ausgegeben.
+Jede Textzeile belegt zwei Displayzeilen (Startzeilen 0, 2 und 4).
+Die Texte sind auf maximal zehn Zeichen begrenzt, damit auch 65535 mW
+vollstaendig auf das Display passen. Die 2x-Ausgabe kann mehr Flash als
+die normale Schrift benoetigen. Die feste Feldbreite
 von fuenf Ziffern ueberschreibt alte Werte vollstaendig. Ein zusaetzliches
 Loeschen des Displays ist nicht erforderlich. Gegenueber der frueheren
 Display-App entfallen der Textcache, Dirty-Flags und Kopien der Leistungswerte.

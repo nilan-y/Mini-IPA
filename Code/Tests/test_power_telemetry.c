@@ -214,9 +214,9 @@ int main(void)
   power_photodiode = 1000U;
   power_shunt = 65535U;
   UpdateDisplay();
-  assert(strcmp(test_oled_rows[0], "D: 12345 mm") == 0);
-  assert(strcmp(test_oled_rows[2], "PL:  1000 mW") == 0);
-  assert(strcmp(test_oled_rows[3], "PS: 65535 mW") == 0);
+  assert(strcmp(test_oled_rows[0], "D:12345 mm") == 0);
+  assert(strcmp(test_oled_rows[2], "PL: 1000mW") == 0);
+  assert(strcmp(test_oled_rows[4], "PS:65535mW") == 0);
   writes = test_oled_writes;
   test_distance = 7U;
   power_photodiode = 1U;
@@ -226,12 +226,12 @@ int main(void)
   assert(test_oled_writes == writes);
   ++test_tick;
   UpdateDisplay();
-  assert(strcmp(test_oled_rows[0], "D:     7 mm") == 0);
-  assert(strcmp(test_oled_rows[2], "PL:     1 mW") == 0);
+  assert(strcmp(test_oled_rows[0], "D:    7 mm") == 0);
+  assert(strcmp(test_oled_rows[2], "PL:    1mW") == 0);
   test_distance = SENSOR_DISTANCE_INVALID;
   test_tick += 500U;
   UpdateDisplay();
-  assert(strcmp(test_oled_rows[0], "D:    -- mm") == 0);
+  assert(strcmp(test_oled_rows[0], "D:   -- mm") == 0);
   test_tick = UINT32_MAX - 100U;
   UpdateDisplay();
   writes = test_oled_writes;
