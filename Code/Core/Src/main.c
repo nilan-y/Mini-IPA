@@ -46,7 +46,7 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-extern I2C_HandleTypeDef hi2c1;
+
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
