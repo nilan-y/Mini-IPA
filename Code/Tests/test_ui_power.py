@@ -12,6 +12,7 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+# Platzhalter für eine Tkinter-Variable, damit der Test kein Fenster braucht.
 class Value:
     def __init__(self):
         self.value = ""
@@ -20,6 +21,7 @@ class Value:
         self.value = value
 
 
+# Leistungszeilen auch bei fragmentiertem Empfang und ohne Skalierung prüfen.
 class PowerParsingTest(unittest.TestCase):
     def setUp(self):
         self.monitor = module.SerialMonitor.__new__(module.SerialMonitor)

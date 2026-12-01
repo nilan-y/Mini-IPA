@@ -1,11 +1,11 @@
-/* Exercise the actual main-loop service, with hardware and sensor stubs. */
+/* Hauptschleifenlogik mit simulierter Hardware und simuliertem Sensor prüfen. */
 #include "main.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include "oled_mock.h"
 
-/* Keep the host test independent of ARM interrupt instructions. */
+/* ARM-Interruptbefehle auf dem Testrechner ersetzen. */
 #define __disable_irq() ((void)0)
 #define main firmware_main
 #include "../Core/Src/main.c"
@@ -89,7 +89,7 @@ int main(void)
   assert(power_photodiode == 7U && power_shunt == 547U);
   expect_text("PL: 7\r\nPS: 547\r\n");
 
-  /* New results must not overwrite a buffer USB is still transmitting. */
+  /* Neue Werte dürfen den laufenden USB-Sendepuffer nicht überschreiben. */
   PowerTelemetry_Update(1000U, 50000U);
   PowerTelemetry_Process();
   expect_text("PL: 7\r\nPS: 547\r\n");
@@ -99,7 +99,7 @@ int main(void)
   expect_text("PL: 1000\r\nPS: 50000\r\n");
   usb_busy = 0U;
 
-  /* One START is sufficient for repeated 500-ms measurement cycles. */
+  /* Ein Startbefehl löst wiederholte Messzyklen im Abstand von 500 ms aus. */
   test_tick = 1099U;
   ProcessPowerMeasurements();
   assert(adc_starts == 1U);
@@ -110,7 +110,7 @@ int main(void)
   expect_text("PL: 7\r\nPS: 547\r\n");
   usb_busy = 0U;
 
-  /* Simulated distance TX keeps its buffer while power waits for USB. */
+  /* Leistungsdaten warten, solange die Distanzantwort den USB-Endpunkt belegt. */
   uint8_t distance[] = "D: 123mm\r\n";
   assert(CDC_Transmit_FS(distance, sizeof(distance) - 1U) == USBD_OK);
   PowerTelemetry_Update(65535U, 65535U);
@@ -121,7 +121,7 @@ int main(void)
   expect_text("PL: 65535\r\nPS: 65535\r\n");
   usb_busy = 0U;
 
-  /* Stop cancels pending reports; restarting with 1 works again. */
+  /* Stopp verwirft ausstehende Meldungen. Befehl 1 startet danach neu. */
   PowerTelemetry_Update(42U, 43U);
   ExecuteUsbCommand(2U);
   unsigned int previous = transmissions;
@@ -136,7 +136,7 @@ int main(void)
   assert(transmissions == previous + 1U);
   usb_busy = 0U;
 
-  /* Disconnected USB retains only the latest pending pair. */
+  /* Ohne USB-Verbindung bleibt nur das jüngste Wertepaar vorgemerkt. */
   usb_configured = 0U;
   PowerTelemetry_Update(100U, 200U);
   PowerTelemetry_Process();
@@ -146,7 +146,7 @@ int main(void)
   expect_text("PL: 300\r\nPS: 400\r\n");
   usb_busy = 0U;
 
-  /* Unsigned scheduling remains correct across the HAL tick wraparound. */
+  /* Das Messintervall bleibt auch beim Überlauf des HAL-Zählers korrekt. */
   ExecuteUsbCommand(2U);
   test_tick = UINT32_MAX - 100U;
   ExecuteUsbCommand(1U);
@@ -161,7 +161,7 @@ int main(void)
   assert(adc_running == 0U && adc_ready == 0U);
   assert(distance_starts == 3U && distance_stops == 3U);
 
-  /* Bounce is rejected; a stable press triggers once, even when held. */
+  /* Prellen ignorieren. Ein stabiler Tastendruck löst genau einmal aus. */
   test_tick = 10000U;
   button_state = GPIO_PIN_RESET;
   ProcessButton();
@@ -181,7 +181,7 @@ int main(void)
   ProcessButton();
   assert(single_requests == 1U);
 
-  /* Standalone button single-shot also refreshes power once without command 1. */
+  /* Der Taster erfasst auch ohne Befehl 1 einmal die Leistung. */
   usb_busy = 0U;
   unsigned int before_adc = adc_starts;
   ProcessPowerMeasurements();
@@ -193,7 +193,7 @@ int main(void)
   ProcessPowerMeasurements();
   assert(adc_starts == before_adc + 1U && !power_measurement_enabled);
 
-  /* Release must also be stable before another press is accepted. */
+  /* Ein weiterer Tastendruck setzt ein stabiles Loslassen voraus. */
   button_state = GPIO_PIN_SET;
   ProcessButton();
   test_tick += 30U;
@@ -204,7 +204,7 @@ int main(void)
   ProcessButton();
   assert(single_requests == 2U);
   ExecuteUsbCommand(2U);
-  /* Simple OLED output: no writes when missing; three fields at 2 Hz. */
+  /* Bei fehlendem OLED entfallen Schreibzugriffe. Sonst drei Zeilen mit 2 Hz. */
   unsigned int writes = test_oled_writes;
   test_tick = 12000U;
   UpdateDisplay();

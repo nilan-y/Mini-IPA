@@ -6,9 +6,10 @@ static uint16_t latest_photodiode;
 static uint16_t latest_shunt;
 static uint8_t pending;
 static uint8_t sending;
-/* CDC keeps the supplied pointer until transmission completes. */
+/* Der USB-Treiber behält den Zeiger bis zum Ende der Übertragung. */
 static char reply[40];
 
+/* Das neueste Wertepaar ersetzt ein noch ungesendetes Paar. */
 void PowerTelemetry_Update(uint16_t photodiode, uint16_t shunt)
 {
   latest_photodiode = photodiode;
@@ -16,6 +17,7 @@ void PowerTelemetry_Update(uint16_t photodiode, uint16_t shunt)
   pending = 1U;
 }
 
+/* Leistungswerte als PL- und PS-Textzeilen senden, sobald USB frei ist. */
 void PowerTelemetry_Process(void)
 {
   if (sending != 0U)
@@ -41,6 +43,6 @@ void PowerTelemetry_Process(void)
 
 void PowerTelemetry_ClearPending(void)
 {
-  /* Keep an accepted transmission's buffer intact until USB releases it. */
+  /* Einen bereits übergebenen Sendepuffer bis zur USB-Freigabe behalten. */
   pending = 0U;
 }

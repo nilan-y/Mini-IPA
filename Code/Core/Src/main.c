@@ -38,7 +38,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-// (1/(1/fsys)*ADCcycles)/2 =>
+/* ADC-Konstanten und Verstärkungen der analogen Messpfade. */
 #define ADC_COUNTER_MAX 0x18870
 #define ADC_SHUNT_APM 	150.0f
 #define ADC_PD_AMP 		4606.0f
@@ -69,8 +69,6 @@ static void MX_TIM1_Init(void);
 static void ExecuteUsbCommand(uint8_t command);
 static void ProcessPowerMeasurements(void);
 
-//static void ConvertInttoStr(char *buffer,char *praefix, char *suffix, int var, uint8_t significants);
-
 static void ProcessButton(void);
 static void UpdateDisplay(void);
 
@@ -78,6 +76,7 @@ static void UpdateDisplay(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* ADC-Rohwerte und berechnete Messgrössen. */
 uint16_t photodiode;
 uint16_t shunt;
 float voltage_photodiode = 0;
@@ -86,19 +85,23 @@ float current_shunt = 0;
 uint16_t power_photodiode = 0;
 uint16_t power_shunt = 0;
 uint32_t adc_counter = 0;
+
+/* Gemeinsamer DMA-Puffer für Photodiode und Shunt. */
 static uint16_t adc_values[2];
 static volatile uint8_t adc_ready = 0U;
 static uint8_t power_measurement_enabled;
 static uint8_t adc_running;
 static uint8_t power_single_requested;
 static uint8_t oled_ready;
+
+/* Die DMA-Routine meldet das fertige Wertepaar an die Hauptschleife. */
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *adc)
 {
-     if (adc->Instance == ADC1)
-     {
-         adc_ready = 1U;
-     }
- }
+  if (adc->Instance == ADC1)
+  {
+    adc_ready = 1U;
+  }
+}
 
 /* USER CODE END 0 */
 
@@ -136,18 +139,17 @@ int main(void)
   MX_TIM1_Init();
   MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
-  // Timer-Takt: 48 MHz / (47 + 1) = 1 MHz
+  /* Laser-PWM an TIM1_CH3N: 48 MHz / 48 ergibt 1 MHz Zählertakt. */
   __HAL_TIM_SET_PRESCALER(&htim1, 47U);
-  // PWM-Frequenz: 1 MHz / (999 + 1) = 1 kHz
+  /* 1000 Zählschritte pro Periode ergeben 1 kHz. */
   __HAL_TIM_SET_AUTORELOAD(&htim1, 999U);
-  // Vergleichswert für 50 % Tastverhältnis
+  /* Kanal 3 vergleicht bei 200 von 1000 Zählschritten. CH3N ist komplementär. */
   __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, 200U);
 
 
   HAL_GPIO_WritePin(LED_B1_GPIO_Port, LED_B1_Pin, GPIO_PIN_RESET);
-  /* I2C1 is shared by the OLED (LL) and the VL53L4CD (HAL/BSP). The BSP init is
-     reference counted, so calling it here once keeps the bus alive even if the
-     TOF driver later calls BSP_I2C1_DeInit() on an error path. */
+  /* OLED und Distanzsensor teilen I2C1. Diese Busreferenz hält I2C1
+     auch dann aktiv, wenn der Sensortreiber seine Referenz freigibt. */
 
   if (BSP_I2C1_Init() != BSP_ERROR_NONE)
   {
@@ -164,17 +166,16 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-		uint8_t command;
-		CDC_ProcessActivity_FS();
-		ProcessButton();
-		if(USB_Commands_Read(&command) != 0U)
-		{
-
-			ExecuteUsbCommand(command);
-		}
-		ProcessPowerMeasurements();
-		SensorApp_Process();
-		UpdateDisplay();
+    uint8_t command;
+    CDC_ProcessActivity_FS();
+    ProcessButton();
+    if (USB_Commands_Read(&command) != 0U)
+    {
+      ExecuteUsbCommand(command);
+    }
+    ProcessPowerMeasurements();
+    SensorApp_Process();
+    UpdateDisplay();
   }
   /* USER CODE END 3 */
 }
@@ -438,7 +439,7 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-/* One place for all display output; no extra display buffers or state machine. */
+/* Anzeige: Distanz und Leistungswerte alle 500 ms ausgeben. */
 static void UpdateDisplay(void)
 {
     static uint32_t last_update;
@@ -458,12 +459,12 @@ static void UpdateDisplay(void)
     {
         OLED_Printf2x(0U, 0U, "D:%5u mm", (unsigned)distance);
     }
-    /* Double-size text: at most 10 characters, two display rows per line. */
+    /* Jede Textzeile belegt in doppelter Grösse zwei OLED-Pages. */
     OLED_Printf2x(0U, 2U, "PL:%5umW", (unsigned)power_photodiode);
     OLED_Printf2x(0U, 4U, "PS:%5umW", (unsigned)power_shunt);
 }
 
-/* BTN has an external pull-up: one falling edge after 30 ms of stable input. */
+/* Taster: Ein stabiler LOW-Pegel nach 30 ms löst eine Einzelmessung aus. */
 static void ProcessButton(void)
 {
     static GPIO_PinState last_raw = GPIO_PIN_SET;
@@ -487,12 +488,12 @@ static void ProcessButton(void)
     }
 }
 
-/* Start a fresh two-channel ADC scan every 500 ms while command 1 is active. */
+/* Leistungsmessung: ADC-Werte auswerten und per USB bereitstellen. */
 static void ProcessPowerMeasurements(void)
 {
     if ((adc_running != 0U) && (adc_ready != 0U))
     {
-        /* ADC continuous conversion is disabled: the complete pair is stable. */
+        /* Nach der DMA-Meldung sind beide ADC-Kanäle erfasst. */
         photodiode = adc_values[0];
         shunt = adc_values[1];
         adc_ready = 0U;
@@ -500,7 +501,7 @@ static void ProcessPowerMeasurements(void)
         {
             adc_running = 0U;
 
-            /* Keep the existing formulas/scaling; convert after the calculation. */
+            /* ADC-Rohwerte über die Verstärkungen umrechnen. Leistungen in mW speichern. */
             voltage_shunt = (float)5.0f-shunt/1241.2f/ADC_SHUNT_APM;
             current_shunt = (float)(shunt/1241.2f/ADC_SHUNT_APM)/0.2f;
             power_photodiode = (uint16_t)((photodiode/1241.2f/ADC_PD_AMP)*(10.77f)*1000.0f);
@@ -514,6 +515,7 @@ static void ProcessPowerMeasurements(void)
         }
     }
 
+    /* Einzelauftrag sofort starten, Dauerbetrieb auf 500 ms takten. */
     uint32_t now = HAL_GetTick();
     if ((adc_running == 0U) &&
         ((power_single_requested != 0U) ||
@@ -526,51 +528,18 @@ static void ProcessPowerMeasurements(void)
         {
             adc_running = 1U;
         }
-        /* Also bound retries when the ADC cannot be started. */
+        /* Auch nach einem Fehlstart gilt das 500-ms-Intervall im Dauerbetrieb. */
         adc_counter = now;
     }
     PowerTelemetry_Process();
 }
 
-//static void ConvertInttoStr(char *buffer,char *praefix, char *suffix, float var, int significants)
-//{
-////	uint8_t j = 0;
-//////	uint16_t temp = 0;
-////	float power = 1;
-////	for(uint8_t i = 0; i < sizeof(praefix); i++)
-////	{
-////		buffer[j] = praefix[i];
-////		j = i;
-////	}
-////	for(int i = 7; i > 0-significants; i--)
-////	{
-////		j++;
-////		if(i > 0)
-////		{
-////			for(int k = 0; k < i; k++)
-////			{
-////				power *= 10;
-////			}
-////			buffer[j] = (char)var%power;
-////		}
-////		else
-////		{
-////			for(int k = 0; k > i; k--)
-////			{
-////				power *= 0.1;
-////			}
-////		}
-////
-////	}
-//}
-
-
-/* Called from the main loop, outside the USB interrupt. */
+/* Befehlsausführung in der Hauptschleife. Auch BTN nutzt den Einzelmessbefehl. */
 static void ExecuteUsbCommand(uint8_t command)
 {
     switch (command)
     {
-        case 1U:
+        case 1U: /* Distanz- und Leistungsmessung im Dauerbetrieb. */
             if (power_measurement_enabled == 0U)
             {
                 power_measurement_enabled = 1U;
@@ -578,7 +547,7 @@ static void ExecuteUsbCommand(uint8_t command)
             }
             SensorApp_StartContinuous();
             break;
-        case 2U:
+        case 2U: /* Messbetrieb stoppen und ausstehende Leistungswerte verwerfen. */
             power_measurement_enabled = 0U;
             power_single_requested = 0U;
             if (adc_running != 0U)
@@ -590,24 +559,23 @@ static void ExecuteUsbCommand(uint8_t command)
             PowerTelemetry_ClearPending();
             SensorApp_Stop();
             break;
-		case 3U:
-			power_single_requested = 1U;
-			SensorApp_Measure();
-			break;
-		case 4U:
-			if(HAL_TIMEx_GetChannelNState(&htim1, TIM_CHANNEL_3) == HAL_TIM_CHANNEL_STATE_READY)
-			{
-				HAL_TIMEx_PWMN_Start(&htim1, TIM_CHANNEL_3);
-				HAL_GPIO_WritePin(LED_B1_GPIO_Port, LED_B1_Pin, GPIO_PIN_SET);
-			}
-			break;
-		case 5U:
-			HAL_TIMEx_PWMN_Stop(&htim1, TIM_CHANNEL_3);
-			break;
-		default:
-			break;
-	}
-
+        case 3U: /* Einzelmessung für Distanz und Leistung. */
+            power_single_requested = 1U;
+            SensorApp_Measure();
+            break;
+        case 4U: /* Laser-PWM starten. */
+            if (HAL_TIMEx_GetChannelNState(&htim1, TIM_CHANNEL_3) == HAL_TIM_CHANNEL_STATE_READY)
+            {
+                HAL_TIMEx_PWMN_Start(&htim1, TIM_CHANNEL_3);
+                HAL_GPIO_WritePin(LED_B1_GPIO_Port, LED_B1_Pin, GPIO_PIN_SET);
+            }
+            break;
+        case 5U: /* Laser-PWM stoppen. */
+            HAL_TIMEx_PWMN_Stop(&htim1, TIM_CHANNEL_3);
+            break;
+        default:
+            break;
+    }
 }
 
 /* USER CODE END 4 */

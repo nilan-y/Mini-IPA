@@ -153,7 +153,7 @@ static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
   USB_Commands_ResetRx();
-  /* Set Application Buffers */
+  /* Empfangs- und Sendepuffer bei der USB-Anmeldung setzen. */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
   return (USBD_OK);
@@ -267,6 +267,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
   {
     CDC_NotifyActivity_FS();
   }
+  /* Befehlsbytes sammeln und den nächsten USB-Empfang freigeben. */
   USB_Commands_Receive(Buf, *Len);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
@@ -289,14 +290,17 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
+  /* Nur senden, wenn USB konfiguriert und der Endpunkt frei ist. */
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
   if ((hcdc == NULL) || (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED))
   {
     return USBD_FAIL;
   }
-  if (hcdc->TxState != 0){
+  if (hcdc->TxState != 0)
+  {
     return USBD_BUSY;
   }
+  /* USB übernimmt den Zeiger. Der Aufrufer hält den Puffer bis zur Freigabe unverändert. */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
   result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
   if ((result == USBD_OK) && (Len != 0U))
@@ -308,6 +312,7 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+/* Bei empfangenen oder zur Übertragung angenommenen Nutzdaten LED einschalten. */
 static void CDC_NotifyActivity_FS(void)
 {
   activity_tick = HAL_GetTick();
@@ -315,6 +320,7 @@ static void CDC_NotifyActivity_FS(void)
   HAL_GPIO_WritePin(LED_USB_GPIO_Port, LED_USB_Pin, GPIO_PIN_SET);
 }
 
+/* USB-LED in der Hauptschleife nach 100 ms ohne Aktivität ausschalten. */
 void CDC_ProcessActivity_FS(void)
 {
   static uint32_t processed_count;
@@ -334,6 +340,7 @@ void CDC_ProcessActivity_FS(void)
   }
 }
 
+/* Prüft die Pufferbelegung einer konfigurierten CDC-Schnittstelle. */
 uint8_t CDC_IsTxBusy_FS(void)
 {
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;

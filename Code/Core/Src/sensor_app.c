@@ -9,14 +9,22 @@
 #define MEASUREMENT_TIMEOUT_MS 500U
 #define I2C_READ_RETRY_DELAY_MS 100U
 #define USB_REPLY_TIMEOUT_MS 1000U
-/* Known calibration correction, applied by the sensor (not again in USB data). */
+/* Der Sensor berücksichtigt den hier eingestellten Distanzoffset. */
 #define SENSOR_OFFSET_MM ((int16_t)6)
 
-typedef enum { IDLE, MEASURING, READ_RETRY_WAIT, READ_RETRY,
-               REPLY_PENDING, REPLY_SENDING } SensorAppState;
+/* Zustände der Distanzmessung und der USB-Antwort. */
+typedef enum
+{
+  IDLE,
+  MEASURING,
+  READ_RETRY_WAIT,
+  READ_RETRY,
+  REPLY_PENDING,
+  REPLY_SENDING
+} SensorAppState;
 static SensorAppState state;
 static uint8_t continuous;
-/* Deferred start after an in-flight USB buffer has been released: 1=single, 2=stream. */
+/* Vorgemerkter Start nach USB-Freigabe: 1 = Einzelmessung, 2 = Dauerbetrieb. */
 static uint8_t pending_start;
 static uint8_t pending_single;
 static uint8_t stop_error;
@@ -24,9 +32,10 @@ static VL53L4CD_Object_t sensor;
 static uint8_t bus_registered;
 static uint32_t started_at;
 static uint16_t last_distance = SENSOR_DISTANCE_INVALID;
-/* USB CDC transmits asynchronously: keep this buffer until TX completes. */
+/* USB CDC nutzt diesen Puffer bis zum Abschluss der Übertragung. */
 static char reply[128];
 
+/* USB-Antworten und Fehlerbehandlung. */
 static void ReplyReady(void)
 {
   started_at = HAL_GetTick();
@@ -53,6 +62,7 @@ static void MeasurementError(const char *reason)
   ReplyError(reason);
 }
 
+/* Sensor initialisieren und Messung starten. */
 static uint8_t InitSensor(void)
 {
   uint32_t id = 0U;
@@ -65,7 +75,7 @@ static uint8_t InitSensor(void)
     .GetTick = BSP_GetTick
   };
 
-  /* XSHUT is active low. Use the already configured GPIO and I2C BSP. */
+  /* XSHUT ist aktiv LOW. Ein LOW-Impuls startet den Sensor neu. */
   HAL_GPIO_WritePin(SHUT_TOF_GPIO_Port, SHUT_TOF_Pin, GPIO_PIN_RESET);
   HAL_Delay(2U);
   HAL_GPIO_WritePin(SHUT_TOF_GPIO_Port, SHUT_TOF_Pin, GPIO_PIN_SET);
@@ -81,7 +91,7 @@ static uint8_t InitSensor(void)
     }
     bus_registered = 1U;
   }
-  /* Probe before loading configuration; report missing/wrong hardware. */
+  /* Sensor-ID prüfen, bevor der Treiber die Konfiguration lädt. */
   if ((VL53L4CD_ReadID(&sensor, &id) != VL53L4CD_OK) || (id != VL53L4CD_ID))
   {
     ReplyError("NOT_FOUND");
@@ -92,7 +102,7 @@ static uint8_t InitSensor(void)
     ReplyError("INIT");
     return 0U;
   }
-  /* SensorInit/XSHUT resets calibration registers: restore after every init. */
+  /* Nach der Initialisierung den Offset erneut setzen. */
   if (VL53L4CD_SetOffset(&sensor, SENSOR_OFFSET_MM) != VL53L4CD_ERROR_NONE)
   {
     sensor.IsInitialized = 0U;
@@ -112,7 +122,7 @@ static void BeginMeasurement(uint8_t stream)
   {
     return;
   }
-  /* Discard the previous ready flag so each click gets a fresh sample. */
+  /* Alte Bereitschaftsmeldung löschen, damit ein frischer Messwert folgt. */
   if ((VL53L4CD_ClearInterrupt(&sensor) != VL53L4CD_ERROR_NONE) ||
       (VL53L4CD_Start(&sensor, stream ? VL53L4CD_MODE_ASYNC_CONTINUOUS :
                                       VL53L4CD_MODE_ASYNC_ONESHOT) != VL53L4CD_OK))
@@ -125,6 +135,7 @@ static void BeginMeasurement(uint8_t stream)
   state = MEASURING;
 }
 
+/* Messaufträge aus der Hauptschleife. */
 void SensorApp_Stop(void)
 {
   continuous = 0U;
@@ -135,7 +146,7 @@ void SensorApp_Stop(void)
     sensor.IsInitialized = 0U;
     stop_error = 1U;
   }
-  /* Cancel unsent results; an accepted USB transfer must retain its buffer. */
+  /* Ungesendete Antworten verwerfen. Laufende USB-Übertragungen behalten ihren Puffer. */
   if (state != REPLY_SENDING)
   {
     state = IDLE;
@@ -149,6 +160,7 @@ void SensorApp_StartContinuous(void)
     return;
   }
   pending_single = 0U;
+  /* Im Leerlauf haben Stoppfehler Vorrang vor neuen Aufträgen. */
   if ((state == IDLE) && (stop_error == 0U))
   {
     BeginMeasurement(1U);
@@ -163,7 +175,7 @@ void SensorApp_Measure(void)
 {
   if (continuous != 0U)
   {
-    /* Command 3 replaces a stream with exactly one fresh measurement. */
+    /* Befehl 3 ersetzt die Dauermessung durch eine frische Einzelmessung. */
     SensorApp_Stop();
     pending_start = 1U;
   }
@@ -173,13 +185,15 @@ void SensorApp_Measure(void)
   }
   else if (pending_single < 15U)
   {
-    /* Keep additional single triggers while a measurement/reply is in flight. */
+    /* Weitere Einzelaufträge bis zur nächsten freien Messung vormerken. */
     ++pending_single;
   }
 }
 
+/* Zustandsautomat für Messung und USB-Übertragung. */
 void SensorApp_Process(void)
 {
+  /* USB-Sendepuffer freigeben und bei Dauerbetrieb weiter messen. */
   if (state == REPLY_SENDING)
   {
     if (CDC_IsTxBusy_FS() != 0U)
@@ -194,7 +208,6 @@ void SensorApp_Process(void)
     }
   }
 
-
   if ((state == IDLE) && (stop_error != 0U))
   {
     stop_error = 0U;
@@ -203,7 +216,6 @@ void SensorApp_Process(void)
     ReplyError("STOP");
   }
 
-
   if ((state == IDLE) && (pending_start != 0U))
   {
     uint8_t stream = (pending_start == 2U) ? 1U : 0U;
@@ -211,15 +223,13 @@ void SensorApp_Process(void)
     BeginMeasurement(stream);
   }
 
-
   if ((state == IDLE) && (pending_single != 0U))
   {
     --pending_single;
     BeginMeasurement(0U);
   }
 
-
-  /* Retry a failed ready check once, without blocking USB or the main loop. */
+  /* Nach dem ersten I2C-Fehler 100 ms warten und die Abfrage erneut versuchen. */
   if (state == READ_RETRY_WAIT)
   {
     if ((uint32_t)(HAL_GetTick() - started_at) < I2C_READ_RETRY_DELAY_MS)
@@ -235,7 +245,7 @@ void SensorApp_Process(void)
     uint8_t ready = 0U;
     VL53L4CD_Result_t result = {0};
 
-    /* Use ST's data-ready API so polling does not block the main loop. */
+    /* Messbereitschaft einmal pro Schleifendurchlauf über den ST-Treiber abfragen. */
     if (VL53L4CD_CheckForDataReady(&sensor, &ready) != VL53L4CD_ERROR_NONE)
     {
       if (state == MEASURING)
@@ -251,7 +261,7 @@ void SensorApp_Process(void)
     else if (ready != 0U)
     {
       int32_t read_status = VL53L4CD_GetDistance(&sensor, &result);
-      /* GetDistance acknowledges each continuous sample in ST's driver. */
+      /* Der ST-Treiber quittiert gelesene Werte im Dauerbetrieb. */
       int32_t stop_status = (continuous != 0U) ? VL53L4CD_OK : VL53L4CD_Stop(&sensor);
       if ((read_status != VL53L4CD_OK) || (stop_status != VL53L4CD_OK))
       {
@@ -278,8 +288,7 @@ void SensorApp_Process(void)
     }
   }
 
-
-
+  /* Vorbereitete Antwort zur Übertragung an USB übergeben. */
   if (state == REPLY_PENDING)
   {
     if (CDC_Transmit_FS((uint8_t *)reply, (uint16_t)strlen(reply)) == USBD_OK)
@@ -288,14 +297,14 @@ void SensorApp_Process(void)
     }
     else if ((uint32_t)(HAL_GetTick() - started_at) >= USB_REPLY_TIMEOUT_MS)
     {
-      /* Disconnected/not accepting replies: do not block commands forever. */
+      /* Ohne USB-Annahme nach Ablauf der Frist den Messbetrieb beenden. */
       SensorApp_Stop();
     }
   }
 
-
 }
 
+/* Zustand und zuletzt gespeicherter Distanzwert für andere Module. */
 uint8_t SensorApp_IsBusy(void)
 {
   return ((state != IDLE) || (pending_start != 0U) ||

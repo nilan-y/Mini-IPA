@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* Main-loop only. Values are already scaled by the application. */
+/* Schnittstelle für die Hauptschleife. Die Anwendung liefert bereits skalierte Leistungswerte. */
 void PowerTelemetry_Update(uint16_t photodiode, uint16_t shunt);
 void PowerTelemetry_Process(void);
 void PowerTelemetry_ClearPending(void);

@@ -1,23 +1,23 @@
 /**
   * @file    oled.c
-  * @brief   Text-only driver for a 128x64 SSD1315/SSD1306 OLED on STM32F042 (HAL, I2C).
+  * @brief   Texttreiber für ein 128×64-OLED (SSD1315/SSD1306) am STM32F042.
   */
 #include "oled.h"
 #include <stdarg.h>
 #include <stdio.h>
 
-#define CTRL_CMD    0x00U   /* I2C control byte: following bytes are commands   */
-#define CTRL_DATA   0x40U   /* I2C control byte: following bytes are display RAM */
-#define CELL_W      6U      /* 5 px glyph + 1 px gap */
+#define CTRL_CMD    0x00U   /* I2C-Steuerbyte für nachfolgende Befehle   */
+#define CTRL_DATA   0x40U   /* I2C-Steuerbyte für nachfolgende Bilddaten */
+#define CELL_W      6U      /* 5 Pixel Schrift, 1 Pixel Abstand */
 #define FONT_FIRST  32
 #define FONT_LAST   126
 
 /* ==========================================================================
- * Bus layer. Everything hardware specific is in this block.
+ * I2C-Anbindung über die STM32 HAL.
  * ========================================================================== */
 #if !OLED_PORT_CUSTOM
 
-#include "custom_bus.h"   /* hi2c1, shared with the VL53L4CD driver; init via BSP_I2C1_Init() */
+#include "custom_bus.h"   /* I2C1 gemeinsam mit dem VL53L4CD, Initialisierung über BSP_I2C1_Init() */
 
 void OLED_PortDelayMs(uint32_t ms)
 {
@@ -26,8 +26,8 @@ void OLED_PortDelayMs(uint32_t ms)
 
 int32_t OLED_PortWrite(uint8_t ctrl, const uint8_t *data, uint16_t len)
 {
-  /* The control byte goes in the "memory address" slot, so this sends exactly
-     START, addr+W, ctrl, data[0..len-1], STOP. HAL handles NACK, stale TXDR and timeouts. */
+  /* HAL sendet das Steuerbyte als 8-Bit-Registeradresse vor den Nutzdaten.
+     Busfolge: START, Adresse+W, Steuerbyte, Nutzdaten, STOP. */
   if (HAL_I2C_Mem_Write(&OLED_I2C_HANDLE, (uint16_t)(OLED_I2C_ADDR << 1), ctrl,
                         I2C_MEMADD_SIZE_8BIT, (uint8_t *)data, len,
                         OLED_I2C_TIMEOUT_MS) != HAL_OK)
@@ -39,7 +39,7 @@ int32_t OLED_PortWrite(uint8_t ctrl, const uint8_t *data, uint16_t len)
 
 #endif /* !OLED_PORT_CUSTOM */
 
-/* 5x7 font, one byte per column, LSB = top pixel. ASCII 32..126, lives in flash. */
+/* 5×7-Schrift im Flash für ASCII 32..126. Bit 0 steht für den obersten Pixel. */
 static const uint8_t font5x7[FONT_LAST - FONT_FIRST + 1][5] = {
   {0x00,0x00,0x00,0x00,0x00}, /* ' ' */ {0x00,0x00,0x5F,0x00,0x00}, /* ! */
   {0x00,0x07,0x00,0x07,0x00}, /* " */   {0x14,0x7F,0x14,0x7F,0x14}, /* # */
@@ -91,31 +91,31 @@ static const uint8_t font5x7[FONT_LAST - FONT_FIRST + 1][5] = {
   {0x10,0x08,0x08,0x10,0x08}, /* ~ */
 };
 
-static const uint8_t zeros[128];   /* all zero, in flash */
+static const uint8_t zeros[128];   /* Nullbytes zum Löschen, im Flash abgelegt */
 
-/* Initialisation sequence (SSD1315 / SSD1306 compatible), sent as one command stream. */
+/* Initialisierung des Displaycontrollers in einem Befehlsblock. */
 static const uint8_t init_seq[] = {
-  0xAE,                 /* display off */
-  0xD5, 0x80,           /* clock divide / oscillator */
-  0xA8, 0x3F,           /* multiplex ratio: 64 rows */
-  0xD3, 0x00,           /* display offset */
-  0x40,                 /* start line 0 */
-  0x8D, 0x14,           /* charge pump on */
-  0x20, 0x02,           /* page addressing mode */
+  0xAE,                 /* Display ausschalten */
+  0xD5, 0x80,           /* Taktteiler und Oszillator einstellen */
+  0xA8, 0x3F,           /* Multiplexverhältnis für 64 Pixelzeilen einstellen */
+  0xD3, 0x00,           /* Bildversatz einstellen */
+  0x40,                 /* Bei Zeile 0 beginnen */
+  0x8D, 0x14,           /* Ladungspumpe einschalten */
+  0x20, 0x02,           /* Page-Adressierung wählen */
 #if OLED_ROTATE_180
   0xA0, 0xC0,
 #else
-  0xA1, 0xC8,           /* segment remap + COM scan direction */
+  0xA1, 0xC8,           /* Spaltenzuordnung und Zeilenrichtung einstellen */
 #endif
-  0xDA, 0x12,           /* COM pins */
-  0x81, 0xCF,           /* contrast */
-  0xD9, 0xF1,           /* pre-charge */
+  0xDA, 0x12,           /* COM-Anschlüsse konfigurieren */
+  0x81, 0xCF,           /* Kontrast einstellen */
+  0xD9, 0xF1,           /* Vorladezeit einstellen */
   0xDB, 0x40,           /* VCOMH */
-  0xA4,                 /* follow RAM content */
-  0xA6,                 /* normal (not inverted) */
+  0xA4,                 /* Bildspeicher anzeigen */
+  0xA6,                 /* Normale, nicht invertierte Darstellung */
 };
 
-/* ---- Low level ------------------------------------------------------------ */
+/* ---- Displaybefehle und Schriftaufbereitung ------------------------------------------------------------ */
 
 static int32_t i2c_write(uint8_t ctrl, const uint8_t *data, uint16_t len)
 {
@@ -127,6 +127,7 @@ static void cmd(uint8_t c)
   (void)i2c_write(CTRL_CMD, &c, 1);
 }
 
+/* Zieladresse im Bildspeicher aus Page und Pixelspalte setzen. */
 static void set_pos(uint8_t page, uint8_t x)
 {
   uint8_t c[3];
@@ -146,7 +147,7 @@ static const uint8_t *glyph(char ch)
   return font5x7[ch - FONT_FIRST];
 }
 
-/* Spread the 4 low bits of n so that every bit becomes two bits (vertical 2x). */
+/* Jedes der vier unteren Bits vertikal verdoppeln. */
 static uint8_t stretch4(uint8_t n)
 {
   uint8_t r = 0;
@@ -162,11 +163,11 @@ static uint8_t stretch4(uint8_t n)
   return r;
 }
 
-/* ---- Public API ----------------------------------------------------------- */
+/* ---- Öffentliche Schnittstelle ----------------------------------------------------------- */
 
 int32_t OLED_Init(void)
 {
-  OLED_PortDelayMs(100);   /* let the panel power up */
+  OLED_PortDelayMs(100);   /* Display nach dem Einschalten hochfahren lassen */
   if (i2c_write(CTRL_CMD, init_seq, sizeof(init_seq)) != 0)
   {
     return -1;           /* no ACK from the display or bus error */
@@ -176,6 +177,7 @@ int32_t OLED_Init(void)
   return 0;
 }
 
+/* Eine Page mit acht Pixelzeilen löschen. */
 void OLED_ClearRow(uint8_t row)
 {
   if (row < OLED_ROWS)
@@ -205,6 +207,7 @@ void OLED_Power(uint8_t on)
   cmd(on ? 0xAF : 0xAE);
 }
 
+/* Zeichen aus der Schrifttabelle direkt in den Bildspeicher schreiben. */
 void OLED_Print(uint8_t col, uint8_t row, const char *str)
 {
   uint8_t buf[CELL_W];
@@ -227,6 +230,7 @@ void OLED_Print(uint8_t col, uint8_t row, const char *str)
   }
 }
 
+/* Pixel horizontal und vertikal verdoppeln. Jedes Zeichen belegt zwei Pages. */
 void OLED_Print2x(uint8_t col, uint8_t row, const char *str)
 {
   uint8_t buf[2U * CELL_W];
@@ -237,7 +241,7 @@ void OLED_Print2x(uint8_t col, uint8_t row, const char *str)
   {
     return;
   }
-  for (half = 0; half < 2U; half++)      /* top page, then bottom page */
+  for (half = 0; half < 2U; half++)      /* Zuerst obere, dann untere Page schreiben */
   {
     if (col >= OLED_COLS)
     {
@@ -259,6 +263,7 @@ void OLED_Print2x(uint8_t col, uint8_t row, const char *str)
   }
 }
 
+/* Text formatieren und in normaler oder doppelter Grösse ausgeben. */
 void OLED_Printf(uint8_t col, uint8_t row, const char *fmt, ...)
 {
   char buf[OLED_COLS + 1];

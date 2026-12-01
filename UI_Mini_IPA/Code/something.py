@@ -1,4 +1,4 @@
-"""A small serial monitor for reading STM32 data over a USB serial port."""
+"""PC-Oberfläche für STM32-Messwerte und Befehle über USB CDC."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from tkinter import messagebox, ttk
 
 
 class SerialMonitor:
+    # Fensterzustand und Aufbau der Oberfläche
+
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("STM32 USB Serial Monitor")
@@ -20,6 +22,7 @@ class SerialMonitor:
         self.root.minsize(1000, 460)
         self.root.resizable(False, True)
 
+        # Der Hintergrundthread meldet Ereignisse an Tkinter und erhält Befehle über Queues.
         self._events: queue.Queue[tuple[str, str]] = queue.Queue()
         self._commands: queue.Queue[str] = queue.Queue()
         self._stop_event: threading.Event | None = None
@@ -370,6 +373,8 @@ class SerialMonitor:
             row=1, column=0, padx=12, pady=(0, 12), sticky="e"
         )
 
+    # Diagramm: Achsen, Zeichnen, Verschieben und Zoomen
+
     @staticmethod
     def _tick_step(value_range: float, target_ticks: int = 10) -> float:
         raw_step = value_range / target_ticks
@@ -402,6 +407,7 @@ class SerialMonitor:
             tick += step
         return ticks
 
+    # Messpunkte und Achsen auf die sichtbare Canvas-Fläche abbilden.
     def _draw_graph(self, event: tk.Event[tk.Misc] | None = None) -> None:
         width = self.graph_canvas.winfo_width()
         height = self.graph_canvas.winfo_height()
@@ -560,6 +566,7 @@ class SerialMonitor:
             high = max_distance
         return max(0.0, low), min(max_distance, high)
 
+    # Achsenausschnitt relativ zur Mausposition vergrössern oder verkleinern.
     def _zoom_graph(
         self, axis: str, factor: float, canvas_x: float, canvas_y: float
     ) -> None:
@@ -614,6 +621,8 @@ class SerialMonitor:
         if delta:
             self._zoom_graph(axis, 0.8 if delta > 0 else 1.25, event.x, event.y)
         return "break"
+
+    # Messaufzeichnung und Auslöser
 
     def _start_graph_logging(self) -> None:
         if not self._connected:
@@ -672,6 +681,7 @@ class SerialMonitor:
         self._update_graph_logging_status()
         self._draw_graph()
 
+    # Die Distanzachse auf den Bereich um den letzten Messwert einstellen.
     def _trigger_graph(self) -> None:
         if self.logging_var.get() != "Continuous" or self._last_distance_mm is None:
             return
@@ -687,6 +697,8 @@ class SerialMonitor:
         self.y_range = (low, high)
         self._draw_graph()
 
+    # Lasersteuerung und Anzeigen der Bedienelemente
+
     def _on_laser_state_change(self) -> None:
         state = self.laser_state_var.get()
         if state == self._last_laser_state:
@@ -699,6 +711,7 @@ class SerialMonitor:
         self.send_command("LASER_ON" if state == "ON" else "LASER_OFF")
         self._last_laser_state = state
 
+    # Änderungen am Regler zusammenfassen und verzögert senden.
     def _on_laser_power_change(self, value: str) -> None:
         percent = min(100.0, max(0.0, float(value)))
         self.laser_power_percent_var.set(f"{percent:g}%")
@@ -776,6 +789,8 @@ class SerialMonitor:
             )
         )
 
+    # Empfangene Textzeilen auswerten und Messwerte anzeigen
+
     def _process_distance_data(self, text: str) -> None:
         self._distance_line_buffer += text
         lines = self._distance_line_buffer.split("\n")
@@ -788,8 +803,7 @@ class SerialMonitor:
             self._distance_line_buffer = ""
 
         for line in lines:
-            # Power values are already scaled by the firmware; do not apply the
-            # distance unit/range check or rescale them here.
+            # Die Firmware liefert die Leistungswerte bereits skaliert.
             power_match = re.fullmatch(
                 r"\s*(PD|PL|PS):\s*(\d+)\s*\r?", line, re.IGNORECASE
             )
@@ -856,6 +870,8 @@ class SerialMonitor:
                 page.grid(sticky="nsew")
             else:
                 page.grid_remove()
+
+    # Serielle Verbindung, Hintergrundthread und Befehlsversand
 
     def refresh_ports(self) -> None:
         try:
@@ -926,6 +942,7 @@ class SerialMonitor:
         )
         worker.start()
 
+    # Port im Hintergrund bedienen und UTF-8 auch über Paketgrenzen hinweg dekodieren.
     def _read_serial(
         self, port: str, baud_rate: int, stop_event: threading.Event
     ) -> None:
@@ -979,6 +996,7 @@ class SerialMonitor:
             return self.send_command()
         return "break"
 
+    # Genau eine Zeile prüfen und mit LF in die Sendewarteschlange legen.
     def send_command(self, command: str | None = None) -> str:
         from_entry = command is None
         if from_entry:
@@ -1001,6 +1019,8 @@ class SerialMonitor:
         if from_entry:
             self.command_var.set("")
         return "break"
+
+    # Ergebnisse des Hintergrundthreads im Tkinter-Hauptthread verarbeiten
 
     def _process_events(self) -> None:
         if self._closing:
@@ -1063,6 +1083,8 @@ class SerialMonitor:
                 self._draw_graph()
         self.root.after(100, self._process_events)
 
+    # Textprotokoll, Diagramm zurücksetzen und Programm beenden
+
     def _append_output(self, text: str) -> None:
         self.output.configure(state="normal")
         self.output.insert("end", text)
@@ -1086,6 +1108,7 @@ class SerialMonitor:
         self._graph_samples.clear()
         self._draw_graph()
 
+    # Den seriellen Hintergrundthread zum Beenden auffordern und das Fenster schliessen.
     def close(self) -> None:
         self._closing = True
         if self._stop_event is not None:

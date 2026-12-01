@@ -1,4 +1,4 @@
-/* Real application + CDC callbacks, with hardware/driver boundaries simulated. */
+/* Sensoranwendung und CDC-Funktionen mit simulierten Hardwarezugriffen prüfen. */
 #include "main.h"
 #include "custom_bus.h"
 #include "sensor_app.h"
@@ -63,7 +63,7 @@ int32_t VL53L4CD_Start(VL53L4CD_Object_t *s, uint32_t mode)
 {
   assert((mode == VL53L4CD_MODE_ASYNC_ONESHOT) ||
          (mode == VL53L4CD_MODE_ASYNC_CONTINUOUS));
-  /* Each sensor reinitialization must restore the correction before ranging. */
+  /* Nach jeder Initialisierung muss der Offset vor dem Messstart gesetzt sein. */
   assert(offset_applied != 0U);
   ++starts;
   active_sensor = s;
@@ -87,7 +87,7 @@ int32_t VL53L4CD_GetDistance(VL53L4CD_Object_t *s, VL53L4CD_Result_t *r)
 {
   r->ZoneResult[0].Distance[0] = distance_mm;
   r->ZoneResult[0].Status[0] = range_status;
-  /* The real ST BSP acknowledges continuous results with ClearInterrupt. */
+  /* Der ST-Treiber quittiert Ergebnisse im Dauerbetrieb mit ClearInterrupt. */
   if ((read_status == 0) && s->IsContinuous) ++clears;
   return read_status;
 }
@@ -107,12 +107,12 @@ static void expect_reply(const char *expected)
   assert(cdc.TxLength == strlen(expected));
   assert(memcmp(cdc.TxBuffer, expected, cdc.TxLength) == 0);
   assert(SensorApp_IsBusy());
-  /* No overwrite or spontaneous second measurement while USB owns the buffer. */
+  /* Während USB sendet, den Puffer erhalten und keine weitere Einzelmessung starten. */
   unsigned int before = starts;
   SensorApp_Process();
   assert(starts == before);
   assert(memcmp(cdc.TxBuffer, expected, cdc.TxLength) == 0);
-  cdc.TxState = 0U; /* Simulate transfer completion. */
+  cdc.TxState = 0U; /* Ende der Übertragung simulieren. */
   SensorApp_Process();
   assert(!SensorApp_IsBusy());
 }
@@ -124,7 +124,7 @@ int main(void)
   uint32_t length = 2U;
   uint8_t command;
   tick = 1000U;
-  assert(CDC_Transmit_FS(data, 2U) == USBD_FAIL); /* No null dereference. */
+  assert(CDC_Transmit_FS(data, 2U) == USBD_FAIL); /* Zugriff über einen Nullzeiger ausschliessen. */
   hUsbDeviceFS.pClassData = &cdc;
   hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED;
   assert(USBD_Interface_fops_FS.Init() == USBD_OK);
@@ -170,7 +170,7 @@ int main(void)
   assert(SensorApp_GetLastDistance() == 123U);
   assert(stops == 1U && usb_led == GPIO_PIN_SET);
 
-  /* A second click gets a new sample and clears the previous ready flag. */
+  /* Ein weiterer Tastendruck löscht die alte Bereitschaftsmeldung und erfasst einen frischen Wert. */
   unsigned int previous_inits = sensor_inits;
   unsigned int previous_offsets = offset_calls;
   distance_mm = 456U;
@@ -185,7 +185,7 @@ int main(void)
   assert(SensorApp_GetLastDistance() == SENSOR_DISTANCE_INVALID);
   range_status = 0;
 
-  /* Polling timeout and LED expiry work across HAL tick wraparound. */
+  /* Messfrist und LED-Zeit auch beim Überlauf des HAL-Zählers prüfen. */
   tick = UINT32_MAX - 200U;
   ready = 0;
   SensorApp_Measure();
@@ -203,7 +203,7 @@ int main(void)
   unsigned int checks_before = ready_checks;
   unsigned int inits_before_retry = sensor_inits;
   unsigned int stops_before_retry = stops;
-  SensorApp_Process(); /* First failure only schedules a retry. */
+  SensorApp_Process(); /* Der erste Fehler merkt eine erneute Abfrage vor. */
   assert(ready_checks == checks_before + 1U && cdc.TxState == 0U);
   tick += 99U;
   SensorApp_Process();
@@ -227,7 +227,7 @@ int main(void)
   expect_reply("ERROR TOF READ_OR_STOP\r\n");
   stop_status = 0;
 
-  /* Busy CDC retries without replacing the in-flight buffer. */
+  /* USB-Übergabe erneut versuchen, sobald der laufende Transfer den Puffer freigibt. */
   cdc.TxState = 1U;
   uint8_t *previous_buffer = cdc.TxBuffer;
   SensorApp_Measure();
@@ -247,7 +247,7 @@ int main(void)
   assert(usb_led == GPIO_PIN_RESET);
   cdc.TxState = 0U;
 
-  /* Disconnected interface drops pending replies after a bounded wait. */
+  /* Ohne USB-Verbindung wird die Antwort nach Ablauf der Frist verworfen. */
   SensorApp_Measure();
   hUsbDeviceFS.pClassData = NULL;
   SensorApp_Process();
@@ -258,7 +258,7 @@ int main(void)
   hUsbDeviceFS.pClassData = &cdc;
   ready = 0U;
 
-  /* Stream starts once, sends successive fresh samples, and keeps ranging. */
+  /* Ein Messstart liefert mehrere frische Werte im Dauerbetrieb. */
   unsigned int before_starts = starts, before_stops = stops;
   SensorApp_StartContinuous();
   assert(active_sensor->IsContinuous && active_sensor->IsRanging);
@@ -273,22 +273,22 @@ int main(void)
     SensorApp_Process();
     assert(cdc.TxState == 1U);
     assert(memcmp(cdc.TxBuffer, expected, cdc.TxLength) == 0);
-    SensorApp_StartContinuous(); /* Repeated 1 must not restart the sensor. */
+    SensorApp_StartContinuous(); /* Ein weiterer Befehl 1 startet den Sensor nicht neu. */
     assert(starts == before_starts + 1U && stops == before_stops);
     ready = 0U;
     cdc.TxState = 0U;
     SensorApp_Process();
     assert(SensorApp_IsBusy() && cdc.TxState == 0U);
   }
-  SensorApp_Stop(); /* Command 2 while waiting for a measurement. */
+  SensorApp_Stop(); /* Befehl 2 während der Wartezeit auf einen Messwert. */
   assert(!active_sensor->IsRanging && !SensorApp_IsBusy());
   before_starts = transmissions;
   ready = 1U;
   SensorApp_Process();
   assert(transmissions == before_starts);
-  SensorApp_Stop(); /* Repeated 2 is harmless. */
+  SensorApp_Stop(); /* Wiederholtes Stoppen ist zulässig. */
 
-  /* Stop during accepted USB TX retains the buffer, but stops hardware now. */
+  /* Stopp beendet die Messung sofort und erhält den laufenden Sendepuffer. */
   SensorApp_StartContinuous();
   SensorApp_Process();
   assert(cdc.TxState == 1U);
@@ -305,7 +305,7 @@ int main(void)
   SensorApp_Process();
   assert(!SensorApp_IsBusy() && transmissions == before_starts);
 
-  /* Stop also cancels a result waiting for the USB endpoint to become free. */
+  /* Stopp verwirft auch Antworten, die noch auf USB warten. */
   cdc.TxState = 1U;
   SensorApp_StartContinuous();
   SensorApp_Process();
@@ -314,7 +314,7 @@ int main(void)
   SensorApp_Process();
   assert(!SensorApp_IsBusy() && transmissions == before_starts);
 
-  /* Command 3 switches an active stream to exactly one fresh sample. */
+  /* Befehl 3 wechselt vom Dauerbetrieb zu genau einer frischen Einzelmessung. */
   SensorApp_StartContinuous();
   SensorApp_Process();
   assert(cdc.TxState == 1U);
@@ -331,7 +331,7 @@ int main(void)
   ready = 1U;
   expect_reply("D: 102mm\r\n");
 
-  /* Stop errors disable streaming and are reported once USB is available. */
+  /* Ein Stoppfehler beendet den Dauerbetrieb und wird über USB gemeldet. */
   SensorApp_StartContinuous();
   SensorApp_Process();
   stop_status = -1;
@@ -341,7 +341,7 @@ int main(void)
   expect_reply("ERROR TOF STOP\r\n");
   stop_status = 0;
 
-  /* A sensor timeout terminates the stream; a later 1 can start it again. */
+  /* Nach einem Mess-Timeout lässt sich der Dauerbetrieb mit Befehl 1 erneut starten. */
   ready = 0U;
   SensorApp_StartContinuous();
   tick += 500U;
@@ -351,7 +351,7 @@ int main(void)
   SensorApp_Stop();
   assert(!SensorApp_IsBusy());
 
-  /* A transient read error recovers after 100 ms, including tick wraparound. */
+  /* Erneute Abfrage nach 100 ms auch beim Überlauf des HAL-Zählers prüfen. */
   tick = UINT32_MAX - 50U;
   io_error = 1U;
   ready = 1U;
@@ -367,7 +367,7 @@ int main(void)
   expect_reply("D: 102mm\r\n");
   assert(ready_checks == checks_before + 1U && sensor_inits == inits_before_retry);
 
-  /* Streaming survives the retry; command 2 cancels a pending retry. */
+  /* Der Dauerbetrieb bleibt beim erneuten Versuch aktiv. Befehl 2 bricht ihn ab. */
   io_error = 1U;
   SensorApp_StartContinuous();
   SensorApp_Process();
@@ -387,7 +387,7 @@ int main(void)
   assert(!SensorApp_IsBusy() && ready_checks == checks_before && cdc.TxState == 0U);
   io_error = 0U;
 
-  /* Repeated single triggers wait for USB completion and each get one sample. */
+  /* Vorgemerkte Einzelaufträge warten auf USB und liefern je einen Messwert. */
   ready = 0U;
   SensorApp_Measure();
   SensorApp_Measure();
@@ -402,7 +402,7 @@ int main(void)
   ready = 1U;
   expect_reply("D: 102mm\r\n");
 
-  /* Stop cancels queued single triggers as well as the active measurement. */
+  /* Stopp bricht laufende Messungen und vorgemerkte Einzelaufträge ab. */
   ready = 0U;
   SensorApp_Measure();
   SensorApp_Measure();

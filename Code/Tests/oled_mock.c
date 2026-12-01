@@ -1,3 +1,4 @@
+/* OLED-Aufrufe für den Hosttest erfassen, ohne auf I2C zuzugreifen. */
 #include "oled_mock.h"
 #include <stdarg.h>
 #include <stdio.h>

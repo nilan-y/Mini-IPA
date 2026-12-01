@@ -1,4 +1,4 @@
-/* Host test: see README_USB.md for the compiler command. */
+/* Hosttest für den USB-Befehlsparser. Compileraufruf siehe README_USB.md. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +32,7 @@ int main(void)
   }
   expect_empty();
 
-  /* USB packet boundaries must not split command 10 into commands 1 and 0. */
+  /* Befehl 10 muss auch über USB-Paketgrenzen hinweg zusammenbleiben. */
   receive("1");
   expect_empty();
   receive("0");
@@ -45,8 +45,8 @@ int main(void)
   expect(4U);
   expect_empty();
 
-  /* Invalid input is ignored as a whole; the next valid line still works. */
-  /* The current application also accepts two-digit commands above 10. */
+  /* Ungültige Zeilen vollständig verwerfen und die nächste gültige Zeile annehmen. */
+  /* Der Parser nimmt auch zweistellige Zahlen über 10 an. */
   receive("11\n99\n");
   expect(11U);
   expect(99U);
@@ -57,14 +57,14 @@ int main(void)
   receive("5\n");
   expect(5U);
 
-  /* Reset a partial line when USB is reinitialized. */
+  /* Bei der USB-Neuanmeldung einen unvollständigen Befehl verwerfen. */
   receive("1");
   USB_Commands_ResetRx();
   receive("0\n6\n");
   expect(6U);
   expect_empty();
 
-  /* Wrap the queue repeatedly and verify FIFO order. */
+  /* Ringpuffer mehrfach umlaufen lassen und die Entnahmereihenfolge prüfen. */
   for (unsigned int round = 0U; round < 40U; ++round)
   {
     receive("7\n8\n9\n10\n");
@@ -74,7 +74,7 @@ int main(void)
     }
   }
 
-  /* Full queue drops newest commands without corrupting pending entries. */
+  /* Ein voller Puffer verwirft neue Befehle und erhält vorgemerkte Einträge. */
   for (unsigned int i = 0U; i < 15U; ++i)
   {
     receive("1\n");

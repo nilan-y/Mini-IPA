@@ -50,6 +50,7 @@ I2C_HandleTypeDef hi2c1;
 #if (USE_HAL_I2C_REGISTER_CALLBACKS == 1U)
 static uint32_t IsI2C1MspCbValid = 0;
 #endif /* USE_HAL_I2C_REGISTER_CALLBACKS */
+/* Busreferenzen zählen, da sich Sensor und OLED den Bus teilen. */
 static uint32_t I2C1InitCounter = 0;
 
 /**
@@ -289,6 +290,7 @@ int32_t  BSP_I2C1_ReadReg16(uint16_t DevAddr, uint16_t Reg, uint8_t *pData, uint
   * @param  Length: Data length
   * @retval BSP status
   */
+/* Der Sensortreiber liefert Registeradresse und Nutzdaten als Bytefolge. */
 int32_t BSP_I2C1_Send(uint16_t DevAddr, uint8_t *pData, uint16_t Length) {
   int32_t ret = BSP_ERROR_NONE;
 
@@ -314,6 +316,7 @@ int32_t BSP_I2C1_Send(uint16_t DevAddr, uint8_t *pData, uint16_t Length) {
   * @param  Length: Data length
   * @retval BSP status
   */
+/* Sensordaten in einem separaten HAL-Lesezugriff empfangen. */
 int32_t BSP_I2C1_Recv(uint16_t DevAddr, uint8_t *pData, uint16_t Length) {
   int32_t ret = BSP_ERROR_NONE;
 

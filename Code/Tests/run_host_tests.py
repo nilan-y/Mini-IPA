@@ -1,9 +1,10 @@
-"""Run command parser and sensor/USB integration tests without hardware."""
+"""Firmwaretests für USB, Distanzsensor und Leistungswerte ohne Hardware ausführen."""
 from pathlib import Path
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
+# Dieselben Header wie in der Firmware verwenden.
 includes = [
     "Core/Inc", "USB_DEVICE/App", "USB_DEVICE/Target",
     "Drivers/STM32F0xx_HAL_Driver/Inc",
@@ -17,6 +18,7 @@ includes = [
 flags = ["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
          "-Wno-unused-parameter", "-DUSE_HAL_DRIVER", "-DSTM32F042x6"]
 flags += ["-I" + str(root / "Code" / path) for path in includes]
+# Für jeden Bereich ein eigenes Testprogramm aus Firmware und simulierten Treibern bauen.
 groups = {
     "commands": ["Core/Src/usb_commands.c", "Tests/test_usb_commands.c"],
     "sensor_usb": ["Core/Src/usb_commands.c", "Core/Src/sensor_app.c",
